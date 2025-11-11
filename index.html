@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>雪具咨询助手（单板 / 双板）</title>
+<style>
+  :root{
+    --bg:#f7f7f7;
+    --card:#ffffff;
+    --text:#1a1a1a;
+    --muted:#6b7280;
+    --primary:#0a84ff; /* iOS 蓝 */
+    --border:#e5e7eb;
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,system-ui,Segoe UI,Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);
+    color:var(--text);
+  }
+  .container{max-width:960px;margin:0 auto;padding:16px 16px 120px;}
+  .card{
+    background:var(--card);
+    border-radius:var(--radius);
+    box-shadow:0 6px 20px rgba(0,0,0,.06);
+    padding:20px;
+    margin:16px 0;
+  }
+  h1{font-size:22px;margin:8px 0 16px;}
+  .subtitle{color:var(--muted);font-size:14px;margin-bottom:8px}
+  .seg-title{font-weight:700;margin:16px 0 8px;font-size:16px}
+  .row{margin:12px 0}
+  .label{font-weight:600;margin:0 0 6px;font-size:15px}
+  .options{display:flex;flex-wrap:wrap;gap:10px}
+  .option{
+    border:1px solid var(--border);
+    padding:10px 12px;border-radius:12px;cursor:pointer;user-select:none;
+    background:#fff; font-size:14px;
+  }
+  .option input{display:none}
+  .option.selected{border-color:var(--primary);box-shadow:0 0 0 2px rgba(10,132,255,.15)}
+  input[type="text"], textarea{
+    width:100%;border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:14px;
+    outline:none;background:#fff;
+  }
+  input[type="text"]::placeholder, textarea::placeholder{color:#9ca3af}
+  .note{color:#6b7280;font-size:13px;margin-top:8px}
+  .tabs{display:flex;gap:10px;margin-bottom:12px}
+  .tab{
+    flex:1;text-align:center;padding:12px 10px;border-radius:12px;
+    border:1px solid var(--border);cursor:pointer;background:#fff;font-weight:600;
+  }
+  .tab.active{border-color:var(--primary);color:#0a84ff;box-shadow:0 0 0 2px rgba(10,132,255,.15)}
+  .fixedbar{
+    position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.85);backdrop-filter:blur(10px);
+    border-top:1px solid var(--border);
+  }
+  .innerbar{max-width:960px;margin:0 auto;padding:12px 16px;display:flex;gap:10px;align-items:center}
+  .btn{
+    background:var(--primary);color:#fff;border:none;border-radius:12px;padding:12px 16px;
+    font-size:16px;font-weight:700;cursor:pointer;flex:1;
+  }
+  .btn:active{transform:scale(.99)}
+  .toast{
+    position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#111;color:#fff;
+    padding:10px 12px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .25s;
+  }
+  .toast.show{opacity:1}
+  .helper{color:#6b7280;font-size:13px;line-height:1.6}
+  .spacer{height:20px}
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>雪具咨询助手</h1>
+      <div class="subtitle">选择类型 → 填写问卷 → 生成咨询文本并复制 → 粘贴到任意大模型</div>
+      <div class="tabs">
+        <div class="tab active" data-type="single">单板</div>
+        <div class="tab" data-type="double">双板</div>
+      </div>
+      <div id="form"></div>
+      <div class="note">提示：数字类可输入小数；若某题不确定可跳过或选择“不确定”。</div>
+      <div class="spacer"></div>
+      <div class="helper">
+        填写完毕后，请点击底部「生成咨询文本并复制」按钮，并将复制内容粘贴到你常用的大模型（如 DeepSeek、ChatGPT 等）中获取装备建议。<br/>
+        模板已要求 AI 推荐真实存在的品牌与型号，并以手机友好分段呈现。
+      </div>
+    </div>
+  </div>
+
+  <div class="fixedbar">
+    <div class="innerbar">
+      <button id="gen" class="btn">生成咨询文本并复制</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">已复制到剪贴板</div>
+
+<script>
+/** ========= 题库（只改文案不改结构思路） ========= */
+const singleQuestions = [
+  { type:'section', label:'个人基本信息' },
+  { type:'radio', name:'gender', label:'性别', options:['男','女'] },
+  { type:'text',  name:'age', label:'年龄', placeholder:'如：28' },
+  { type:'text',  name:'height', label:'身高', placeholder:'如：175cm' },
+  { type:'text',  name:'weight', label:'体重', placeholder:'如：70kg' },
+  { type:'text',  name:'footLength', label:'脚长', placeholder:'如：26cm' },
+  { type:'radio', name:'stance', label:'主导脚', options:['Regular 左脚在前','Goofy 右脚在前','还不确定'] },
+  { type:'radio', name:'coreStrength', label:'核心力量', options:['强','中等','较弱'] },
+  { type:'radio', name:'legStrength', label:'腿部力量', options:['强','中等','较弱'] },
+  { type:'radio', name:'flexibility', label:'柔韧性', options:['好','一般','较差'] },
+  { type:'radio', name:'balance', label:'平衡能力', options:['好','一般','较差'] },
+  { type:'radio', name:'explosiveness', label:'爆发力', options:['强','中等','较弱'] },
+  { type:'radio', name:'injuryHistory', label:'运动损伤史', options:['无','有'] },
+  { type:'text',  name:'injuryPart', label:'损伤部位', placeholder:'如：手腕', showWhen:{key:'injuryHistory',value:'有'} },
+
+  { type:'section', label:'滑雪经验与技术水平' },
+  { type:'text',  name:'skiYears', label:'滑雪年限', placeholder:'如：2年' },
+  { type:'text',  name:'skiDays', label:'累计滑雪天数', placeholder:'如：20' },
+  { type:'radio', name:'level', label:'目前技术水平', options:['入门','初级','初中级','中级','中高级','高级','顶级/竞技'] },
+  { type:'checkbox', name:'abilities', label:'具体能力描述', options:['能落叶飘','能换刃','能正反刃转换','能走刃','刻滑入门','稳定刻滑'] },
+
+  { type:'checkbox', name:'slopeLevels', label:'能够滑行的雪道级别', options:['绿道','蓝道','红道','黑道'] },
+  { type:'checkbox', name:'turnTech', label:'转弯技术', options:['落叶飘','推坡','走刃','刻滑','飘移','Switch 反脚'] },
+  { type:'radio', name:'powderSnow', label:'是否能滑野雪粉雪', options:['能','不能','正在学习'] },
+  { type:'text',  name:'frontEdgeSkill', label:'正刃熟练度', placeholder:'如：80%' },
+  { type:'text',  name:'backEdgeSkill', label:'反刃熟练度', placeholder:'如：70%' },
+  { type:'radio', name:'jumpAbility', label:'跳跃能力', options:['不会','小跳','能 Ollie','能跳台','会 180/360'] },
+  { type:'checkbox', name:'improveGoals', label:'最想提升的技术', options:['刻滑','跳跃','平花','公园道具','大跳台','粉雪与线路选择'] },
+
+  { type:'section', label:'滑雪场景与风格' },
+  { type:'text',  name:'skiResort', label:'常去雪场', placeholder:'如：松花湖' },
+  { type:'checkbox', name:'skiFeatures', label:'雪场特点', options:['多压雪道','多野雪','地形公园丰富','缓坡为主','陡坡多'] },
+  { type:'checkbox', name:'snowType', label:'雪质类型', options:['粉雪','冰雪','人工雪为主','多变'] },
+  { type:'radio', name:'parkPlay', label:'是否常玩公园', options:['否','是','想尝试'] },
+  { type:'radio', name:'mainPlay', label:'主要玩法方向', options:['全地形自由式','公园道具','刻滑竞速','平地花式','野雪粉雪','休闲巡航'] },
+  { type:'radio', name:'secondaryPlay', label:'次要玩法方向', options:['无','全地形自由式','公园道具','刻滑竞速','平地花式','野雪粉雪','休闲巡航'] },
+  { type:'radio', name:'speedPreference', label:'速度偏好', options:['慢速巡航','中速','高速冲刺','喜欢变化'] },
+
+  { type:'radio', name:'mainTerrain', label:'主要滑雪场景', options:['压雪道','野雪粉雪','地形公园','平花/Jib'] },
+  { type:'radio', name:'secondaryTerrain', label:'次要滑雪场景', options:['无','压雪道','野雪粉雪','地形公园','平花/Jib'] },
+  { type:'radio', name:'boxPlay', label:'Box 道具', options:['不玩','会','想学'] },
+  { type:'radio', name:'railPlay', label:'Rail 道具', options:['不玩','会','想学'] },
+  { type:'radio', name:'jumpPlay', label:'跳台', options:['不玩','会','想学'] },
+  { type:'radio', name:'pipePlay', label:'U 型池', options:['不玩','会','想学'] },
+  { type:'text',  name:'goal', label:'未来一年的滑雪目标', placeholder:'如：学会刻滑' },
+
+  { type:'section', label:'预算与品牌偏好' },
+  { type:'text',  name:'boardBudget', label:'雪板预算', placeholder:'如：3000' },
+  { type:'text',  name:'bootBudget', label:'雪鞋预算', placeholder:'如：2000' },
+  { type:'text',  name:'bindingBudget', label:'固定器预算', placeholder:'如：1000' },
+  { type:'text',  name:'totalBudget', label:'总预算', placeholder:'如：8000' },
+  { type:'radio', name:'budgetFlex', label:'预算弹性', options:['严格控制','可适当超出 10–20%'] },
+  { type:'text',  name:'brandPref', label:'品牌偏好', placeholder:'如：偏好 Burton' },
+  { type:'checkbox', name:'purchaseChannels', label:'购买渠道', options:['国内电商','海淘','实体店','二手'] },
+  { type:'radio', name:'secondHand', label:'是否考虑二手', options:['否','是'] },
+  { type:'text',  name:'secondHandCondition', label:'二手接受成色', placeholder:'如：9成新', showWhen:{key:'secondHand',value:'是'} },
+  { type:'radio', name:'boardGraphic', label:'板面图案偏好', options:['重视颜值','功能优先','无所谓'] },
+
+  { type:'section', label:'雪板选择需求' },
+  { type:'radio', name:'boardType', label:'板型偏好', options:['全地形板','公园板','粉雪板','刻滑板','不确定'] },
+  { type:'radio', name:'boardLengthRange', label:'板长范围', options:['比身高低15–25cm','不确定'] },
+  { type:'radio', name:'boardWidth', label:'板宽选择', options:['标准宽度','宽板','超宽板','不确定'] },
+  { type:'checkbox', name:'boardProfile', label:'板形结构', options:['传统拱形','平板','摇滚板','混合板型','C2/混合弧形','3BT 三维底'] },
+  { type:'radio', name:'boardSymmetry', label:'板型对称性', options:['双向板','定向双向板','定向板','不确定'] },
+  { type:'radio', name:'boardTipTail', label:'板头板尾差异', options:['对称','不对称','不确定'] },
+  { type:'radio', name:'boardFlex', label:'硬度偏好', options:['软板 1–4','中等 5–6','硬板 7–10','不确定'] },
+  { type:'radio', name:'boardControl', label:'操控性要求', options:['容易操控宽容度高','稳定性优先','灵活性优先','爆发力强'] },
+  { type:'radio', name:'needFastProgress', label:'是否需要快速进步', options:['否','是'] },
+  { type:'radio', name:'edgeDesign', label:'边刃设计需求', options:['标准边刃','Magne-Traction 锯齿刃','C2 刃','不确定'] },
+
+  { type:'section', label:'雪鞋选择需求' },
+  { type:'radio', name:'bootFlex', label:'雪鞋硬度偏好', options:['软 1–4','中等 5–6','硬 7–10','不确定'] },
+  { type:'radio', name:'lacingSystem', label:'系带系统偏好', options:['传统鞋带','BOA 单旋钮','BOA 双旋钮','Speed Zone','不确定'] },
+  { type:'checkbox', name:'footFeatures', label:'脚型特点', options:['正常脚型','宽脚','窄脚','高足弓','低足弓','脚背高'] },
+  { type:'checkbox', name:'footIssues', label:'足部问题', options:['拇外翻','扁平足','脚踝力量弱','其他'] },
+  { type:'text',  name:'footIssuesOther', label:'其他足部问题', placeholder:'如：脚趾疼痛' },
+  { type:'radio', name:'bootFit', label:'包裹性要求', options:['紧致竞技型','舒适全天型','平衡型'] },
+  { type:'radio', name:'innerBoot', label:'内靴类型', options:['热塑内靴','标准内靴','不确定'] },
+  { type:'radio', name:'needHeatMold', label:'是否需要热塑定型', options:['不需要','需要','不了解'] },
+  { type:'radio', name:'warmth', label:'对保暖性要求', options:['高','一般','低'] },
+  { type:'radio', name:'bootHeight', label:'鞋帮高度', options:['高帮','中帮','低帮','不确定'] },
+  { type:'radio', name:'bootEase', label:'穿脱速度要求', options:['很重要','一般','不重要'] },
+
+  { type:'section', label:'固定器选择需求' },
+  { type:'radio', name:'bindingSystem', label:'固定器系统偏好', options:['传统绑带式','快速进入式','后进式','不确定'] },
+  { type:'radio', name:'bindingAngle', label:'固定器角度', options:['+15/+15 鸭子步','+15/0','+15/–6','不确定'] },
+  { type:'radio', name:'stanceWidth', label:'站姿宽度', options:['与肩同宽','略宽于肩','不确定'] },
+  { type:'radio', name:'bindingResponse', label:'响应性', options:['快速响应','舒适柔和','平衡'] },
+  { type:'radio', name:'bindingCushion', label:'缓震需求', options:['重要','一般','不重要'] },
+  { type:'radio', name:'bindingAdjustable', label:'是否需要可调节性', options:['否','是'] },
+
+  { type:'section', label:'其他' },
+  { type:'radio', name:'useFrequency', label:'使用频率', options:['每周','每月','仅雪季偶尔'] },
+  { type:'radio', name:'portable', label:'是否需要考虑便携性', options:['否','是'] },
+  { type:'radio', name:'goAbroad', label:'是否有海外滑雪计划', options:['否','是'] },
+  { type:'text',  name:'goAbroadPlace', label:'海外滑雪国家或地区', placeholder:'如：日本', showWhen:{key:'goAbroad',value:'是'} },
+  { type:'text',  name:'studyTimeline', label:'学习目标时间线', placeholder:'如：6个月内掌握刻滑' },
+  { type:'checkbox', name:'otherSports', label:'其他运动背景', options:['滑板','冲浪','轮滑','无'] },
+  { type:'text',  name:'additionalInfo', label:'补充信息', placeholder:'可填写任何其他需求或说明' }
+];
+
+const doubleQuestions = [
+  { type:'section', label:'个人基本情况' },
+  { type:'radio', name:'gender', label:'性别', options:['男','女'] },
+  { type:'text',  name:'age', label:'年龄', placeholder:'如：28' },
+  { type:'text',  name:'height', label:'身高', placeholder:'如：175cm' },
+  { type:'text',  name:'weight', label:'体重', placeholder:'如：70kg' },
+  { type:'text',  name:'footLength', label:'脚长（Mondo cm）', placeholder:'如：27.0' },
+  { type:'checkbox', name:'footType', label:'脚型', options:['瘦脚','正常','宽脚','高脚背','扁平足'] },
+  { type:'radio', name:'coreStrength', label:'核心力量', options:['强','中','弱'] },
+  { type:'radio', name:'legStrength', label:'腿部力量', options:['强','中','弱'] },
+  { type:'radio', name:'balance', label:'平衡能力', options:['好','一般','较弱'] },
+  { type:'radio', name:'injuryHistory', label:'运动相关伤病史', options:['无','有'] },
+  { type:'text',  name:'injuryPart', label:'伤病部位', placeholder:'如：膝盖', showWhen:{key:'injuryHistory',value:'有'} },
+
+  { type:'section', label:'滑雪经验与水平' },
+  { type:'text',  name:'skiYears', label:'滑雪年限', placeholder:'如：3年' },
+  { type:'text',  name:'skiDays', label:'累计滑雪天数', placeholder:'如：15' },
+  { type:'radio', name:'level', label:'当前水平', options:['入门（初学）','初级（犁式）','中级（稳定平行）','中高级（刻滑入门/小回转）','高级（稳定刻滑/复杂地形）','专家/竞技（Race/极限地形）'] },
+  { type:'checkbox', name:'slopeLevels', label:'能应对的雪道级别', options:['绿','蓝','红','黑','蘑菇道（Mogul）'] },
+  { type:'radio', name:'turnTech', label:'转弯技术', options:['犁式','半犁式','平行','小回转','大回转/刻滑'] },
+  { type:'checkbox', name:'improveGoals', label:'近期希望提升的技术点', options:['稳定控板','速度与稳定性','刻滑技术','复杂地形（蘑菇/陡坡）','粉雪滑行','路线选择与安全'] },
+
+  { type:'section', label:'主要滑雪场景' },
+  { type:'text',  name:'skiResort', label:'常去雪场地区', placeholder:'如：崇礼万龙' },
+  { type:'checkbox', name:'snowType', label:'雪质特点', options:['人工硬雪','冰雪','较软','偶有粉雪','混合/多变'] },
+  { type:'radio', name:'mainTerrain', label:'主要滑雪场景', options:['压雪道','野雪粉雪','复杂地形（蘑菇/林间）'] },
+  { type:'radio', name:'secondaryTerrain', label:'次要滑雪场景', options:['无','压雪道','野雪粉雪','复杂地形'] },
+  { type:'radio', name:'goAbroad', label:'是否计划去国外滑雪', options:['无计划','是'] },
+
+  { type:'section', label:'滑行风格与偏好' },
+  { type:'radio', name:'mainStyle', label:'风格倾向（主）', options:['休闲巡航','灵活转弯','速度稳定','刻滑取向','粉雪/自由滑'] },
+  { type:'radio', name:'speedPreference', label:'速度偏好', options:['慢速安全','中速巡航','高速稳定'] },
+  { type:'checkbox', name:'carePoints', label:'在意点', options:['容错率','稳定性','轻盈感','耐用性','成长空间'] },
+  { type:'radio', name:'weightSensitive', label:'对装备重量敏感吗', options:['否','是'] },
+
+  { type:'section', label:'预算与品牌偏好' },
+  { type:'text',  name:'boardBudget', label:'雪板预算', placeholder:'如：3000' },
+  { type:'text',  name:'bindingBudget', label:'固定器预算', placeholder:'如：1000' },
+  { type:'text',  name:'bootBudget', label:'雪鞋预算', placeholder:'如：2000' },
+  { type:'text',  name:'totalBudget', label:'总预算', placeholder:'如：8000' },
+  { type:'radio', name:'budgetFlex', label:'预算弹性', options:['严格','可接受＋10–20%'] },
+  { type:'text',  name:'brandPref', label:'品牌偏好或避雷', placeholder:'如：偏好 Atomic' },
+  { type:'checkbox', name:'purchaseChannels', label:'购买渠道倾向', options:['天猫京东自营','线下店','海淘','二手也可以'] },
+
+  { type:'section', label:'装备使用需求' },
+  { type:'text',  name:'daysPerYear', label:'预计每年滑行天数', placeholder:'如：20-30天' },
+  { type:'text',  name:'equipYears', label:'希望装备使用年限', placeholder:'如：3年' },
+  { type:'radio', name:'focus', label:'更注重', options:['容错','成长空间'] },
+  { type:'radio', name:'portable', label:'是否需要便携', options:['不需要','需要'] },
+  { type:'radio', name:'previousGear', label:'是否已有历史装备体验', options:['无','有'] },
+  { type:'text',  name:'gearExperience', label:'历史装备感受', placeholder:'如：偏软雪板', showWhen:{key:'previousGear',value:'有'} },
+  { type:'text',  name:'additionalInfo', label:'补充信息', placeholder:'可填写任何其他需求或说明' }
+];
+
+/** ========= 渲染与交互 ========= */
+const state = { type:'single', formData:{} };
+
+const formEl = document.getElementById('form');
+const toastEl = document.getElementById('toast');
+const tabs = document.querySelectorAll('.tab');
+
+tabs.forEach(t=>{
+  t.addEventListener('click', ()=>{
+    tabs.forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    state.type = t.dataset.type; state.formData = {};
+    renderForm();
+  });
+});
+
+function renderForm(){
+  const qs = state.type==='single' ? singleQuestions : doubleQuestions;
+  formEl.innerHTML = '';
+  let currentSection = null;
+
+  qs.forEach(q=>{
+    // 条件显示
+    if(q.showWhen){
+      if(state.formData[q.showWhen.key] !== q.showWhen.value) return;
+    }
+
+    if(q.type==='section'){
+      currentSection = document.createElement('div');
+      currentSection.className='seg';
+      currentSection.innerHTML = `<div class="seg-title">${q.label}</div>`;
+      formEl.appendChild(currentSection);
+      return;
+    }
+    const row = document.createElement('div');
+    row.className='row';
+
+    // label
+    const label = document.createElement('div');
+    label.className='label';
+    label.textContent = q.label;
+    row.appendChild(label);
+
+    if(q.type==='text'){
+      const input = document.createElement('input');
+      input.type='text';
+      input.placeholder = q.placeholder || '';
+      input.value = state.formData[q.name] || '';
+      input.addEventListener('input', e=>{
+        state.formData[q.name] = e.target.value;
+      });
+      row.appendChild(input);
+    }
+
+    if(q.type==='radio'){
+      const wrap = document.createElement('div');
+      wrap.className='options';
+      (q.options||[]).forEach(opt=>{
+        const btn = document.createElement('label');
+        btn.className='option';
+        const inp = document.createElement('input');
+        inp.type='radio';
+        inp.name=q.name;
+        inp.value=opt;
+        if(state.formData[q.name]===opt){ btn.classList.add('selected'); inp.checked=true; }
+        inp.addEventListener('change', ()=>{
+          state.formData[q.name]=opt;
+          // 互斥选中态
+          wrap.querySelectorAll('.option').forEach(o=>o.classList.remove('selected'));
+          btn.classList.add('selected');
+          // 依赖项重新渲染
+          renderForm();
+        });
+        btn.appendChild(inp);
+        btn.appendChild(document.createTextNode(opt));
+        wrap.appendChild(btn);
+      });
+      row.appendChild(wrap);
+    }
+
+    if(q.type==='checkbox'){
+      const wrap = document.createElement('div');
+      wrap.className='options';
+      const current = new Set(state.formData[q.name] || []);
+      (q.options||[]).forEach(opt=>{
+        const btn = document.createElement('label');
+        btn.className='option';
+        const inp = document.createElement('input');
+        inp.type='checkbox';
+        inp.value=opt;
+        if(current.has(opt)){ btn.classList.add('selected'); inp.checked=true; }
+        inp.addEventListener('change', ()=>{
+          const arr = new Set(state.formData[q.name] || []);
+          if(inp.checked){ arr.add(opt); } else { arr.delete(opt); }
+          state.formData[q.name] = Array.from(arr);
+          btn.classList.toggle('selected', inp.checked);
+        });
+        btn.appendChild(inp);
+        btn.appendChild(document.createTextNode(opt));
+        wrap.appendChild(btn);
+      });
+      row.appendChild(wrap);
+    }
+
+    (currentSection || formEl).appendChild(row);
+  });
+}
+
+function rulesBlock(){
+  return [
+    '请务必推荐真实存在的品牌与型号，必要时写明系列/年份；严禁杜撰型号。',
+    '输出需分段且便于手机阅读，尽量每段不超过 3 行，适度用小标题或列表。',
+    '价格只给区间或参考价，避免臆测实时库存与价格。',
+    '对不确定的地方请写明依据与不确定性来源。'
+  ].map(s=>`- ${s}`).join('\n');
+}
+
+/** ========= 模板 ========= */
+function buildSingleTemplate(d){
+return `你好，我是一名单板滑雪爱好者，计划购买单板雪板和雪鞋，希望你能根据我的情况给出专业的选购建议。
+
+— 个人信息 —
+- 性别：${d.gender||''}
+- 年龄：${d.age||''}
+- 身高：${d.height||''}
+- 体重：${d.weight||''}
+- 脚长：${d.footLength||''}
+- 主导脚：${d.stance||''}
+- 核心力量：${d.coreStrength||''}
+- 腿部力量：${d.legStrength||''}
+- 柔韧性：${d.flexibility||''}
+- 平衡能力：${d.balance||''}
+- 爆发力：${d.explosiveness||''}
+- 运动损伤史：${d.injuryHistory==='有' ? `有${d.injuryPart ? '，'+d.injuryPart : ''}` : '无'}
+
+— 经验与技术 —
+- 滑雪年限：${d.skiYears||''}
+- 累计滑雪天数：${d.skiDays||''}
+- 目前水平：${d.level||''}
+- 具体能力：${(d.abilities||[]).join('、')}
+- 雪道级别：${(d.slopeLevels||[]).join('、')}
+- 转弯技术：${(d.turnTech||[]).join('、')}
+- 野雪粉雪：${d.powderSnow||''}
+- 换刃能力：正刃${d.frontEdgeSkill||''} / 反刃${d.backEdgeSkill||''}
+- 跳跃能力：${d.jumpAbility||''}
+- 近期想提升：${(d.improveGoals||[]).join('、')}
+
+— 场景与风格 —
+- 常去雪场：${d.skiResort||''}
+- 雪场特点：${(d.skiFeatures||[]).join('、')}
+- 雪质类型：${(d.snowType||[]).join('、')}
+- 是否常玩公园：${d.parkPlay||''}
+- 主要玩法：${d.mainPlay||''}
+- 次要玩法：${d.secondaryPlay||''}
+- 速度偏好：${d.speedPreference||''}
+- 主要场景：${d.mainTerrain||''}
+- 次要场景：${d.secondaryTerrain||''}
+- 道具：Box ${d.boxPlay||''} / Rail ${d.railPlay||''} / 跳台 ${d.jumpPlay||''} / U 型池 ${d.pipePlay||''}
+- 未来一年目标：${d.goal||''}
+
+— 预算与品牌 —
+- 雪板预算：${d.boardBudget||''} 元
+- 雪鞋预算：${d.bootBudget||''} 元
+- 固定器预算：${d.bindingBudget||''} 元
+- 总预算：${d.totalBudget||''}
+- 预算弹性：${d.budgetFlex||''}
+- 品牌偏好：${d.brandPref||''}
+- 购买渠道：${(d.purchaseChannels||[]).join('、')}
+- 是否考虑二手：${d.secondHand==='是' ? `是${d.secondHandCondition ? '，接受成色：'+d.secondHandCondition : ''}` : '否'}
+- 板面图案偏好：${d.boardGraphic||''}
+
+— 雪板需求 —
+- 板型偏好：${d.boardType||''}
+- 板长范围：${d.boardLengthRange||''}
+- 板宽选择：${d.boardWidth||''}
+- 板形结构：${(d.boardProfile||[]).join('、')}
+- 板型对称性：${d.boardSymmetry||''}
+- 板头板尾差异：${d.boardTipTail||''}
+- 硬度偏好：${d.boardFlex||''}
+- 操控性要求：${d.boardControl||''}
+- 是否需要快速进步：${d.needFastProgress||''}
+- 边刃设计：${d.edgeDesign||''}
+
+— 雪鞋需求 —
+- 硬度偏好：${d.bootFlex||''}
+- 系带系统：${d.lacingSystem||''}
+- 脚型特点：${(d.footFeatures||[]).join('、')}
+- 足部问题：${(d.footIssues||[]).join('、')}${d.footIssuesOther? '，其他：'+d.footIssuesOther : ''}
+- 包裹性：${d.bootFit||''}
+- 内靴类型：${d.innerBoot||''}
+- 热塑定型：${d.needHeatMold||''}
+- 保暖性：${d.warmth||''}
+- 鞋帮高度：${d.bootHeight||''}
+- 穿脱速度：${d.bootEase||''}
+
+— 固定器需求 —
+- 系统偏好：${d.bindingSystem||''}
+- 固定器角度：${d.bindingAngle||''}
+- 站姿宽度：${d.stanceWidth||''}
+- 响应性：${d.bindingResponse||''}
+- 缓震：${d.bindingCushion||''}
+- 可调节性：${d.bindingAdjustable||''}
+
+— 其他 —
+- 使用频率：${d.useFrequency||''}
+- 便携性需求：${d.portable||''}
+- 海外计划：${d.goAbroad==='是' ? `是${d.goAbroadPlace ? '，去 '+d.goAbroadPlace : ''}` : '否'}
+- 学习时间线：${d.studyTimeline||''}
+- 其他运动背景：${(d.otherSports||[]).join('、')}
+- 补充信息：${d.additionalInfo||''}
+
+请按照下面格式输出，并遵守这些要求：
+${rulesBlock()}
+
+一、综合评估
+- 我的滑手画像、当前优势与短板
+- 玩法定位与进阶路径
+
+二、雪板推荐（2–3 套）
+- 板型/长度/宽度/结构/硬度
+- 具体品牌与型号（务必真实存在），价格区间
+- 推荐理由（结合我的能力与场景）
+- 适用人群、优缺点
+
+三、固定器推荐（1–2 套）
+- 类型/响应性/缓震/可调节性
+- 具体品牌与型号，价格区间
+- 与雪板/雪鞋的搭配说明
+- 初始角度设置（如 +15/–9）与站姿宽度建议
+
+四、雪鞋推荐（1–2 套）
+- 硬度范围/系带系统/内靴类型
+- 具体品牌与型号，价格区间
+- 尺码建议（Mondo / 美码 / 欧码对照）
+- 试穿要点与压点排查
+
+五、三件套组合示例
+- 套装 A（性价比）/ 套装 B（进阶）
+- 型号与总价、适用场景、优缺点与升级路径
+
+六、保养与提升建议
+- 打蜡与调刃频率、固定器日常检查、常见错误与纠正
+
+七、购买渠道与避坑
+- 靠谱渠道（电商/海淘/线下）
+- 二手购买检查清单
+- 假货识别与常见陷阱
+
+谢谢！`;
+}
+
+function buildDoubleTemplate(d){
+return `你好，我计划购买双板雪板、固定器和雪鞋，希望你根据我的实际情况给出专业的选购建议。以下是我的信息：
+
+— 基本信息 —
+- 性别：${d.gender||''}
+- 年龄：${d.age||''}
+- 身高：${d.height||''}
+- 体重：${d.weight||''}
+- 脚长（Mondo cm）：${d.footLength||''}
+- 脚型：${(d.footType||[]).join('、')}
+- 身体素质（自评）：核心力量${d.coreStrength||''}；腿部力量${d.legStrength||''}；平衡能力${d.balance||''}
+- 运动相关伤病史：${d.injuryHistory==='有' ? `有${d.injuryPart ? '（'+d.injuryPart+'）' : ''}` : '无'}
+
+— 经验与水平 —
+- 滑雪年限：${d.skiYears||''}
+- 累计滑雪天数（约）：${d.skiDays||''}
+- 当前水平：${d.level||''}
+- 能应对的雪道级别：${(d.slopeLevels||[]).join('、')}
+- 转弯技术：${d.turnTech||''}
+- 近期提升目标：${(d.improveGoals||[]).join('、')}
+
+— 场景与偏好 —
+- 常去雪场地区：${d.skiResort||''}
+- 雪质特点：${(d.snowType||[]).join('、')}
+- 主要场景：${d.mainTerrain||''}
+- 次要场景：${d.secondaryTerrain||''}
+- 是否计划出国滑雪：${d.goAbroad||''}
+
+— 风格与关注点 —
+- 风格倾向（主）：${d.mainStyle||''}
+- 速度偏好：${d.speedPreference||''}
+- 在意点：${(d.carePoints||[]).join('、')}
+- 对重量敏感：${d.weightSensitive||''}
+
+— 预算与品牌 —
+- 雪板预算：${d.boardBudget||''} 元
+- 固定器预算：${d.bindingBudget||''} 元
+- 雪鞋预算：${d.bootBudget||''} 元
+- 总预算：${d.totalBudget||''}
+- 预算弹性：${d.budgetFlex||''}
+- 品牌偏好/避雷：${d.brandPref||''}
+- 购买渠道倾向：${(d.purchaseChannels||[]).join('、')}
+
+— 使用需求 —
+- 预计年滑行天数：${d.daysPerYear||''}
+- 希望使用年限：${d.equipYears||''}
+- 更注重：${d.focus||''}
+- 便携需求：${d.portable||''}
+- 历史装备体验：${d.previousGear==='有' ? `有（感受：${d.gearExperience||''}）` : '无'}
+- 补充信息：${d.additionalInfo||''}
+
+请按照下面格式输出，并遵守这些要求：
+${rulesBlock()}
+
+一、综合分析
+- 我的滑手画像、主要诉求与限制点
+
+二、三套装备建议（按侧重点分组）
+A. 性价比优先
+- 雪板：品牌/型号/推荐长度/腰宽/结构/价格区间
+- 固定器：型号/类型/可调性/价格区间
+- 雪鞋：型号/推荐 Mondo 尺寸/鞋型建议/价格区间
+- 推荐理由、适用人群与优缺点
+
+B. 成长进阶型（2–3 年）
+（同上字段）
+
+C. 稳定性能型（高速/大回转/刻滑倾向）
+（同上字段）
+
+三、尺码与关键参数
+- 雪板长度区间（结合身高体重与技术）
+- 雪鞋尺码（Mondo cm）与鞋型建议
+- 固定器 DIN 范围建议（如适用）
+
+四、雪鞋试穿与调节要点
+- 结合脚型的压点、松紧区与穿法
+- 是否建议热塑与理由
+
+五、固定器安装与设置建议（双板向）
+- 安装位置（推荐安装线/后移情况）
+- 前压检查要点与建议
+- DIN 设定逻辑与使用安全提示
+
+六、购买渠道与避坑
+- 可信渠道（电商/线下/海淘）
+- 二手购买注意（刃口、板底、解卡机制等）
+- 假货识别与常见陷阱
+
+七、保养与使用建议
+- 打蜡与调边频率
+- 固定器日常检查
+- 常见错误与纠正
+
+八、未来升级规划（可选）
+- 若转向专项（刻滑/粉雪/陡坡），优先升级哪一件及理由
+
+谢谢！`;
+}
+
+/** ========= 生成并复制 ========= */
+document.getElementById('gen').addEventListener('click', async ()=>{
+  const qs = state.type==='single' ? singleQuestions : doubleQuestions;
+  // 清理被隐藏题目的残留值（showWhen 没满足就清掉）
+  qs.forEach(q=>{
+    if(q.showWhen && state.formData[q.showWhen.key] !== q.showWhen.value){
+      delete state.formData[q.name];
+    }
+  });
+  const text = state.type==='single' ? buildSingleTemplate(state.formData) : buildDoubleTemplate(state.formData);
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(text);
+    }else{
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+    }
+    showToast('已生成并复制');
+  }catch(e){
+    console.error(e); showToast('复制失败，请手动全选复制');
+  }
+});
+
+function showToast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  setTimeout(()=>toastEl.classList.remove('show'), 1600);
+}
+
+renderForm();
+</script>
+</body>
+</html>
